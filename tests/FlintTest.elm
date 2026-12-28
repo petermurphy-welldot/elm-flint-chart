@@ -87,6 +87,38 @@ suite =
                                 )
                             )
                             [ ( Nothing, Just 1 ), ( Nothing, Nothing ) ]
+            , test "draws both of two different fields with one name" <|
+                \_ ->
+                    Flint.scatter
+                        { x = Field.number "Money" .revenue
+                        , y = Field.maybe .refunds (Field.number "Money" identity)
+                        }
+                        []
+                        sales
+                        |> Expect.all
+                            [ expectAt [ "data", "values" ]
+                                (Decode.list (Decode.map2 Tuple.pair (Decode.field "Money" Decode.float) (Decode.field "Money (2)" (Decode.nullable Decode.float))))
+                                [ ( 10, Just 1 ), ( 20, Nothing ) ]
+                            , expectAt [ "chart_spec", "encodings", "x" ] channelField "Money"
+                            , expectAt [ "chart_spec", "encodings", "y" ] channelField "Money (2)"
+                            , expectAt [ "field_display_names", "Money (2)" ] Decode.string "Money"
+                            ]
+            , test "sends a field used twice once" <|
+                \_ ->
+                    Flint.scatter { x = revenue, y = revenue } [] sales
+                        |> expectAt [ "semantic_types" ] (Decode.keyValuePairs Decode.string) [ ( "Revenue", "Amount" ) ]
+            , test "points an interaction at the renamed field" <|
+                \_ ->
+                    Flint.scatter { x = Field.number "Region" .revenue, y = revenue } [] sales
+                        |> Flint.withInteractions [ Interaction.hoverGroup region ]
+                        |> expectAt [ "interaction_spec", "interactions" ]
+                            (Decode.index 0 (Decode.at [ "options", "groupBy" ] Decode.string))
+                            "Region (2)"
+            , test "includes a field only a hover group uses" <|
+                \_ ->
+                    Flint.scatter { x = revenue, y = revenue } [] sales
+                        |> Flint.withInteractions [ Interaction.hoverGroup region ]
+                        |> expectAt [ "data", "values" ] (Decode.list (Decode.field "Region" Decode.string)) [ "Europe", "Asia" ]
             , test "includes fields only a filter control uses" <|
                 \_ ->
                     Flint.scatter { x = revenue, y = revenue } [] sales

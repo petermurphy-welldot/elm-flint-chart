@@ -5,9 +5,11 @@ check those names, so contract.test.js has Flint check them.
 -}
 
 import Flint exposing (Chart)
+import Flint.Agent as Agent
 import Flint.Field as Field exposing (Field)
 import Flint.Interaction as Interaction
 import Flint.Theme as Theme
+import Json.Decode as Decode
 import Json.Encode as Encode
 import Time
 
@@ -18,7 +20,16 @@ port specs : Encode.Value -> Cmd msg
 main : Program () () ()
 main =
     Platform.worker
-        { init = \_ -> ( (), specs (Encode.object (List.map (Tuple.mapSecond Flint.encode) charts)) )
+        { init =
+            \_ ->
+                ( ()
+                , specs
+                    (Encode.object
+                        (List.map (Tuple.mapSecond Flint.encode) charts
+                            ++ List.map (\json -> ( "agent " ++ json, fromAgent json )) answers
+                        )
+                    )
+                )
         , update = \_ _ -> ( (), Cmd.none )
         , subscriptions = \_ -> Sub.none
         }
@@ -146,3 +157,41 @@ charts =
             , ( "accessibleNavigation", Interaction.accessibleNavigation )
             ]
         ]
+
+
+{-| Answers an agent could give, which between them use every channel and option it
+is offered. One that Elm rejects comes out as its problems, which Flint then rejects.
+-}
+answers : List String
+answers =
+    [ """{"chartType": "Bar Chart", "title": "T", "subtitle": "S", "encodings": {"x": {"field": "Label", "sortBy": "y", "sortOrder": "descending"}, "y": {"field": "Y"}, "color": {"field": "Y"}, "column": {"field": "Group"}}, "chartProperties": {"cornerRadius": 3, "showValueLabels": true}}"""
+    , """{"chartType": "Bar Chart", "encodings": {"y": {"field": "Label", "sortBy": "x", "sortOrder": "ascending"}, "x": {"field": "Y"}, "row": {"field": "Group"}}}"""
+    , """{"chartType": "Grouped Bar Chart", "encodings": {"x": {"field": "Label"}, "y": {"field": "Y"}, "group": {"field": "Group"}}}"""
+    , """{"chartType": "Stacked Bar Chart", "encodings": {"x": {"field": "Label"}, "y": {"field": "Y"}, "color": {"field": "Group"}, "detail": {"field": "Group"}}, "chartProperties": {"stackMode": "normalize"}}"""
+    , """{"chartType": "Line Chart", "encodings": {"x": {"field": "Label"}, "y": {"field": "Y"}, "color": {"field": "Group"}, "strokeDash": {"field": "Group"}}, "chartProperties": {"interpolate": "monotone", "showPoints": true}}"""
+    , """{"chartType": "Line Chart", "encodings": {"x": {"field": "Label"}, "y": {"field": "Y"}, "detail": {"field": "Group"}}}"""
+    , """{"chartType": "Scatter Plot", "encodings": {"x": {"field": "X"}, "y": {"field": "Y"}, "color": {"field": "Group"}, "size": {"field": "Y"}, "shape": {"field": "Group"}}, "chartProperties": {"opacity": 0.5}}"""
+    ]
+
+
+fromAgent : String -> Encode.Value
+fromAgent json =
+    Decode.decodeString Decode.value json
+        |> Result.mapError (Decode.errorToString >> List.singleton)
+        |> Result.andThen
+            (Agent.decode
+                (Agent.table
+                    [ Agent.category label, Agent.category group, Agent.measure (Field.number "X" .x), Agent.measure y ]
+                    rows
+                )
+            )
+        |> Result.map Flint.encode
+        |> Result.mapError (Encode.list Encode.string)
+        |> (\result ->
+                case result of
+                    Ok spec ->
+                        spec
+
+                    Err problems ->
+                        Encode.object [ ( "problems", problems ) ]
+           )

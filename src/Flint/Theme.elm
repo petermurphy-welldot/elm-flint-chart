@@ -7,8 +7,6 @@ module Flint.Theme exposing
 {-| The looks Flint ships. See them in
 [Flint's gallery](https://microsoft.github.io/flint-chart/#/gallery).
 
-Themes apply to the `VegaLite` and `Plotly` backends.
-
 @docs Theme
 
 

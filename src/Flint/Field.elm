@@ -29,8 +29,8 @@ row, and what the value _means_.
 Flint picks scales, formats, colours and baselines from the meaning, so choose
 the most specific function that is true of your data.
 
-The name identifies the column and is what axes and legends print. Two fields in
-one chart with the same name are the same column, and the first one is used.
+The name is what axes and legends print. Two different fields in one chart can share a
+name: both are drawn, and both print it.
 
 @docs Field, Measure, Temporal, Category
 
@@ -389,7 +389,6 @@ lowerIsBetter =
 
 
 {-| The order categories appear in. Values you leave out come after the ones you list.
-Only the `VegaLite` backend always follows it.
 
     Field.category "Size" .size
         |> Field.order [ "Small", "Medium", "Large" ]

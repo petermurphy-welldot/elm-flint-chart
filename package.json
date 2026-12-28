@@ -15,12 +15,15 @@
   "author": "Peter Murphy",
   "scripts": {
     "start": "vite --config examples/vite.config.js",
-    "test": "elm-test && node --test \"contract/*.test.js\""
+    "test": "elm-test && node --test \"contract/*.test.js\"",
+    "test:browser": "playwright test --config browser/playwright.config.js",
+    "try-agent": "node contract/try-agent.js"
   },
   "peerDependencies": {
     "flint-chart": "^1.2.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "elm": "^0.19.1-6",
     "elm-format": "^0.8.8",
     "elm-json": "^0.2.13",

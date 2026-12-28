@@ -2,6 +2,7 @@ module Main exposing (main)
 
 import Browser
 import Flint
+import Flint.Agent as Agent
 import Flint.Field as Field exposing (Field)
 import Flint.Interaction as Interaction
 import Flint.Theme as Theme
@@ -9,6 +10,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Html.Events
 import Html.Lazy
+import Json.Decode as Decode
 
 
 type alias Sale =
@@ -95,6 +97,10 @@ view model =
                 , viewPanels model.sales
                 ]
             )
+        , Html.h2 [] [ Html.text "Charts an agent chose" ]
+        , Html.p [] [ Html.text "These answers are written by hand. In your app, a model gives them." ]
+        , Html.div [ Html.Attributes.class "charts" ]
+            (List.map (viewAnswer model.sales) [ goodAnswer, badAnswer ])
         ]
 
 
@@ -193,8 +199,7 @@ viewScatter data =
 viewGrouped : List Sale -> Html Msg
 viewGrouped data =
     Flint.groupedBar { category = month, value = orders, series = region } [] data
-        |> Flint.withTitle "The same data with ECharts"
-        |> Flint.withBackend Flint.ECharts
+        |> Flint.withTitle "Orders by month and region"
         |> Flint.fitWidth
         |> Flint.view [ Flint.onWarnings FlintReportedProblems ]
 
@@ -205,6 +210,65 @@ viewPanels data =
         |> Flint.withTitle "Orders, a panel for each region"
         |> Flint.fitWidth
         |> Flint.view [ Flint.onWarnings FlintReportedProblems ]
+
+
+
+-- AGENT
+
+
+{-| What an agent can use. `Agent.schema (table sales)` tells it so.
+-}
+table : List Sale -> Agent.Table Sale
+table =
+    Agent.table
+        [ Agent.time month
+        , Agent.category region
+        , Agent.measure revenue |> Agent.note "In thousands."
+        , Agent.measure orders
+        ]
+
+
+goodAnswer : String
+goodAnswer =
+    """{
+  "chartType": "Stacked Bar Chart",
+  "title": "Revenue by month and region",
+  "encodings": {
+    "x": { "field": "Month" },
+    "y": { "field": "Revenue" },
+    "color": { "field": "Region" }
+  }
+}"""
+
+
+badAnswer : String
+badAnswer =
+    """{
+  "chartType": "Bar Chart",
+  "encodings": {
+    "x": { "field": "Region" },
+    "y": { "field": "Revenue" }
+  }
+}"""
+
+
+viewAnswer : List Sale -> String -> Html Msg
+viewAnswer data answer =
+    Html.figure []
+        [ Html.pre [] [ Html.text answer ]
+        , case Decode.decodeString Decode.value answer |> Result.map (Agent.decode (table data)) of
+            Ok (Ok chart) ->
+                chart
+                    |> Flint.fitWidth
+                    |> Flint.withInteractions [ Interaction.clickHighlight ]
+                    |> Flint.view [ Flint.onSelect ReaderSelectedSales, Flint.onWarnings FlintReportedProblems ]
+
+            Ok (Err problems) ->
+                Html.ul [] (List.map (\problem -> Html.li [] [ Html.text problem ]) problems)
+
+            Err error ->
+                Html.text (Decode.errorToString error)
+        ]
 
 
 

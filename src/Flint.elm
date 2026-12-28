@@ -13,7 +13,6 @@ module Flint exposing
     , withTitle, withSubtitle, withSource
     , withTheme, withInteractions
     , withSize, withMaxSize, fitWidth
-    , withBackend, Backend(..)
     , view, Attribute, onSelect, onWarnings, onError, htmlAttribute
     , encode
     )
@@ -113,11 +112,6 @@ compile error. If an option is given twice, the last one counts.
 @docs withSize, withMaxSize, fitWidth
 
 
-# Backend
-
-@docs withBackend, Backend
-
-
 # Viewing
 
 @docs view, Attribute, onSelect, onWarnings, onError, htmlAttribute
@@ -149,13 +143,19 @@ type Chart row
         { chartType : String
         , encoding : Encoding row
         , rows : List row
-        , words : Dict String String
+        , title : Maybe String
+        , subtitle : Maybe String
+        , source : Maybe String
         , theme : Maybe Theme
         , interactions : List (Interaction row)
-        , sizes : Dict String { width : Int, height : Int }
+        , baseSize : Maybe Size
+        , canvasSize : Maybe Size
         , fitWidth : Bool
-        , backend : Backend
         }
+
+
+type alias Size =
+    { width : Int, height : Int }
 
 
 type alias Encoding row =
@@ -358,12 +358,14 @@ chart chartType required options data =
                 }
                 options
         , rows = data
-        , words = Dict.empty
+        , title = Nothing
+        , subtitle = Nothing
+        , source = Nothing
         , theme = Nothing
         , interactions = []
-        , sizes = Dict.empty
+        , baseSize = Nothing
+        , canvasSize = Nothing
         , fitWidth = False
-        , backend = VegaLite
         }
 
 
@@ -543,27 +545,22 @@ property =
 {-| The headline. Say what the chart shows, in a sentence.
 -}
 withTitle : String -> Chart row -> Chart row
-withTitle =
-    withWords "title"
+withTitle text (Chart config) =
+    Chart { config | title = Just text }
 
 
 {-| What is measured, of whom, when, and in what units.
 -}
 withSubtitle : String -> Chart row -> Chart row
-withSubtitle =
-    withWords "subtitle"
+withSubtitle text (Chart config) =
+    Chart { config | subtitle = Just text }
 
 
 {-| Where the data comes from.
 -}
 withSource : String -> Chart row -> Chart row
-withSource =
-    withWords "source"
-
-
-withWords : String -> String -> Chart row -> Chart row
-withWords key text (Chart config) =
-    Chart { config | words = Dict.insert key text config.words }
+withSource text (Chart config) =
+    Chart { config | source = Just text }
 
 
 
@@ -592,20 +589,15 @@ withInteractions interactions (Chart config) =
 chart up to one and a half times as large.
 -}
 withSize : { width : Int, height : Int } -> Chart row -> Chart row
-withSize =
-    withSizeNamed "baseSize"
+withSize size_ (Chart config) =
+    Chart { config | baseSize = Just size_ }
 
 
 {-| The size a chart must fit in, in pixels.
 -}
 withMaxSize : { width : Int, height : Int } -> Chart row -> Chart row
-withMaxSize =
-    withSizeNamed "canvasSize"
-
-
-withSizeNamed : String -> { width : Int, height : Int } -> Chart row -> Chart row
-withSizeNamed key value (Chart config) =
-    Chart { config | sizes = Dict.insert key value config.sizes }
+withMaxSize size_ (Chart config) =
+    Chart { config | canvasSize = Just size_ }
 
 
 {-| Keep the chart within the width of its container, laying it out again when that
@@ -618,27 +610,6 @@ The container needs a width of its own; in a grid or flex layout, give it
 fitWidth : Chart row -> Chart row
 fitWidth (Chart config) =
     Chart { config | fitWidth = True }
-
-
-
--- BACKEND
-
-
-{-| Draw with another library than Vega-Lite. Interactions and [`onSelect`](#onSelect)
-only work with `VegaLite`, and themes only with `VegaLite` and `Plotly`.
--}
-withBackend : Backend -> Chart row -> Chart row
-withBackend backend (Chart config) =
-    Chart { config | backend = backend }
-
-
-{-| The library that draws the chart.
--}
-type Backend
-    = VegaLite
-    | ECharts
-    | ChartJs
-    | Plotly
 
 
 
@@ -658,29 +629,12 @@ view attributes ((Chart config) as chart_) =
         (Html.Attributes.property "chart"
             (Encode.object
                 [ ( "spec", encode chart_ )
-                , ( "backend", Encode.string (backendName config.backend) )
                 , ( "fitWidth", Encode.bool config.fitWidth )
                 ]
             )
             :: List.map (\(Attribute toHtml) -> toHtml config.rows) attributes
         )
         []
-
-
-backendName : Backend -> String
-backendName backend =
-    case backend of
-        VegaLite ->
-            "vegalite"
-
-        ECharts ->
-            "echarts"
-
-        ChartJs ->
-            "chartjs"
-
-        Plotly ->
-            "plotly"
 
 
 {-| An attribute of a chart of `row`s.
@@ -761,12 +715,16 @@ encode (Chart config) =
         channels =
             orient config.encoding
 
-        allColumns : List (Column row)
-        allColumns =
+        names : Names row
+        names =
             (Dict.values channels
                 ++ List.concatMap (\(Internal.Interaction interaction) -> interaction.columns) config.interactions
             )
-                |> uniqueByName
+                |> List.foldl (addColumn config.rows) { kept = [], renamed = [] }
+
+        allColumns : List (Column row)
+        allColumns =
+            names.kept ++ List.map renamedColumn names.renamed
 
         titles : List ( String, Encode.Value )
         titles =
@@ -792,10 +750,15 @@ encode (Chart config) =
                 ( "chart_spec"
                 , Encode.object
                     (( "chartType", Encode.string config.chartType )
-                        :: ( "encodings", encodeChannels config.encoding channels )
+                        :: ( "encodings", encodeChannels (nameOf config.rows names) config.encoding channels )
                         :: ( "chartProperties", Encode.dict identity identity config.encoding.properties )
-                        :: List.map (Tuple.mapSecond Encode.string) (Dict.toList config.words)
-                        ++ List.map (Tuple.mapSecond encodeSize) (Dict.toList config.sizes)
+                        :: List.filterMap identity
+                            [ Maybe.map (\text -> ( "title", Encode.string text )) config.title
+                            , Maybe.map (\text -> ( "subtitle", Encode.string text )) config.subtitle
+                            , Maybe.map (\text -> ( "source", Encode.string text )) config.source
+                            , Maybe.map (\size_ -> ( "baseSize", encodeSize size_ )) config.baseSize
+                            , Maybe.map (\size_ -> ( "canvasSize", encodeSize size_ )) config.canvasSize
+                            ]
                     )
                 )
             , Maybe.map (\(Internal.Theme theme) -> ( "theme_spec", theme )) config.theme
@@ -805,7 +768,7 @@ encode (Chart config) =
               else
                 Just
                     ( "interaction_spec"
-                    , Encode.object [ ( "interactions", Encode.list encodeInteraction config.interactions ) ]
+                    , Encode.object [ ( "interactions", Encode.list (encodeInteraction (nameOf config.rows names)) config.interactions ) ]
                     )
             , if List.isEmpty titles then
                 Nothing
@@ -818,44 +781,49 @@ encode (Chart config) =
 
 {-| Bars are described as category and value, which are x and y until they lie down.
 -}
-orient : Encoding row -> Dict String (Column row)
-orient encoding =
+axes : Encoding row -> { category : String, value : String }
+axes encoding =
     if encoding.horizontal then
-        encoding.channels
-            |> Dict.toList
-            |> List.map
-                (\( name, column ) ->
-                    case name of
-                        "x" ->
-                            ( "y", column )
-
-                        "y" ->
-                            ( "x", column )
-
-                        _ ->
-                            ( name, column )
-                )
-            |> Dict.fromList
+        { category = "y", value = "x" }
 
     else
-        encoding.channels
+        { category = "x", value = "y" }
 
 
-encodeChannels : Encoding row -> Dict String (Column row) -> Encode.Value
-encodeChannels encoding channels =
+orient : Encoding row -> Dict String (Column row)
+orient encoding =
     let
-        ( categoryChannel, valueChannel ) =
-            if encoding.horizontal then
-                ( "y", "x" )
+        { category, value } =
+            axes encoding
+    in
+    encoding.channels
+        |> Dict.toList
+        |> List.map
+            (\( name, column ) ->
+                case name of
+                    "x" ->
+                        ( category, column )
 
-            else
-                ( "x", "y" )
+                    "y" ->
+                        ( value, column )
+
+                    _ ->
+                        ( name, column )
+            )
+        |> Dict.fromList
+
+
+encodeChannels : (Column row -> String) -> Encoding row -> Dict String (Column row) -> Encode.Value
+encodeChannels toName encoding channels =
+    let
+        { category, value } =
+            axes encoding
 
         sorting : String -> Column row -> List ( String, Encode.Value )
         sorting name column =
-            case ( encoding.sort, name == categoryChannel ) of
+            case ( encoding.sort, name == category ) of
                 ( Just direction, True ) ->
-                    [ ( "sortBy", Encode.string valueChannel )
+                    [ ( "sortBy", Encode.string value )
                     , ( "sortOrder"
                       , Encode.string
                             (case direction of
@@ -880,7 +848,7 @@ encodeChannels encoding channels =
     Dict.toList channels
         |> List.map
             (\( name, column ) ->
-                ( name, Encode.object (( "field", Encode.string column.name ) :: sorting name column) )
+                ( name, Encode.object (( "field", Encode.string (toName column) ) :: sorting name column) )
             )
         |> Encode.object
 
@@ -904,28 +872,75 @@ encodeRow columns_ index row =
         )
 
 
-encodeInteraction : Interaction row -> Encode.Value
-encodeInteraction (Internal.Interaction { type_, options }) =
+encodeInteraction : (Column row -> String) -> Interaction row -> Encode.Value
+encodeInteraction toName (Internal.Interaction { type_, options }) =
     Encode.object
         [ ( "type", Encode.string type_ )
-        , ( "options", Encode.object options )
+        , ( "options", Encode.object (options toName) )
         ]
 
 
-encodeSize : { width : Int, height : Int } -> Encode.Value
+encodeSize : Size -> Encode.Value
 encodeSize { width, height } =
     Encode.object [ ( "width", Encode.int width ), ( "height", Encode.int height ) ]
 
 
-uniqueByName : List (Column row) -> List (Column row)
-uniqueByName =
-    List.foldl
-        (\column seen ->
-            if List.any (\other -> other.name == column.name) seen then
-                seen
 
-            else
-                column :: seen
-        )
-        []
-        >> List.reverse
+-- COLUMN NAMES
+
+
+{-| Flint knows a column by its name alone, so of two different columns with one name,
+the second is sent under another and still prints the one it was given.
+-}
+type alias Names row =
+    { kept : List (Column row)
+    , renamed : List { column : Column row, name : String }
+    }
+
+
+addColumn : List row -> Column row -> Names row -> Names row
+addColumn data column names =
+    let
+        taken : List String
+        taken =
+            "__row" :: List.map .name names.kept ++ List.map .name names.renamed
+    in
+    if not (List.member column.name taken) then
+        { names | kept = names.kept ++ [ column ] }
+
+    else if List.any (isSameColumn data column) (names.kept ++ List.map .column names.renamed) then
+        names
+
+    else
+        { names | renamed = names.renamed ++ [ { column = column, name = Internal.freeName taken column.name } ] }
+
+
+nameOf : List row -> Names row -> Column row -> String
+nameOf data names column =
+    names.renamed
+        |> List.filter (\renamed -> isSameColumn data column renamed.column)
+        |> List.head
+        |> Maybe.map .name
+        |> Maybe.withDefault column.name
+
+
+renamedColumn : { column : Column row, name : String } -> Column row
+renamedColumn { column, name } =
+    { column | name = name, title = Just (Maybe.withDefault column.name column.title) }
+
+
+{-| Functions can't be compared, so this compares what they read. It only gets that far
+when the names are equal.
+-}
+isSameColumn : List row -> Column row -> Column row -> Bool
+isSameColumn data a b =
+    let
+        content : Column row -> String
+        content column =
+            Encode.encode 0
+                (Encode.list identity [ Encode.object column.annotations, Encode.list column.value data ])
+    in
+    (a.name == b.name)
+        && (a.semanticType == b.semanticType)
+        && (a.title == b.title)
+        && (content a == content b)

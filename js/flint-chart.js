@@ -6,7 +6,7 @@ const RESIZE_TOLERANCE_PX = 4;
 /**
  * <flint-chart> draws the chart that Elm's `Flint.view` describes.
  *
- * Elm sets one property, `chart`: `{ spec, backend, fitWidth }`. Every render
+ * Elm sets one property, `chart`: `{ spec, fitWidth }`. Every render
  * sets a new object, so an equal one is ignored.
  *
  * Events, all of them caused by the reader or by Flint, never by Elm setting
@@ -18,8 +18,10 @@ const RESIZE_TOLERANCE_PX = 4;
  */
 export class FlintChartElement extends HTMLElement {
   #chart = null;
-  #current = null; // { chart, surface, stage, width }: the chart on screen
-  #pending = null; // the chart being mounted, hidden until it is ready
+  // What is on screen: { kind: "drawn", chart, surface, stage, width }
+  // or { kind: "failed", stage }, whose stage holds the message.
+  #current = null;
+  #pending = null; // the "drawn" chart being mounted, hidden until it is ready
   #scheduled = false;
   #resizeObserver = null;
   #resizeTimer = undefined;
@@ -27,7 +29,7 @@ export class FlintChartElement extends HTMLElement {
   constructor() {
     super();
     // The shadow root only holds the display style. The chart itself is slotted
-    // from the light DOM, because the backends add their styles to the document.
+    // from the light DOM, because Flint adds its styles to the document.
     const root = this.attachShadow({ mode: "open" });
     const style = document.createElement("style");
     style.textContent =
@@ -75,7 +77,7 @@ export class FlintChartElement extends HTMLElement {
     this.#discard(this.#pending);
     this.#pending = null;
 
-    const { spec, backend, fitWidth } = this.#chart;
+    const { spec, fitWidth } = this.#chart;
     const width = fitWidth ? Math.floor(this.clientWidth) : undefined;
     this.#observeSize(fitWidth);
     // Nothing to lay out into yet: the resize observer mounts the chart once there is.
@@ -88,19 +90,26 @@ export class FlintChartElement extends HTMLElement {
     }
     this.append(stage);
 
-    const mounted = { chart: this.#chart, surface: null, stage, width };
-    this.#pending = mounted;
+    let surface;
     try {
-      mounted.surface = mountChart(stage, spec, {
-        backend,
+      surface = mountChart(stage, spec, {
+        backend: "vegalite",
         availableSize: fitWidth ? { width } : undefined,
       });
     } catch (error) {
-      this.#fail(mounted, error);
+      stage.remove();
+      this.#showError(error);
       return;
     }
 
-    const { surface } = mounted;
+    const mounted = {
+      kind: "drawn",
+      chart: this.#chart,
+      surface,
+      stage,
+      width,
+    };
+    this.#pending = mounted;
     surface.onChange((change) => {
       if (
         change.source !== "reader" ||
@@ -128,14 +137,16 @@ export class FlintChartElement extends HTMLElement {
           this.#resize();
         }
       },
-      (error) => this.#fail(mounted, error),
+      (error) => {
+        if (this.#pending !== mounted) return;
+        this.#pending = null;
+        this.#discard(mounted);
+        this.#showError(error);
+      },
     );
   }
 
-  #fail(mounted, error) {
-    if (this.#pending !== mounted) return;
-    this.#pending = null;
-    this.#discard(mounted);
+  #showError(error) {
     this.#discard(this.#current);
 
     const message = error instanceof Error ? error.message : String(error);
@@ -143,8 +154,7 @@ export class FlintChartElement extends HTMLElement {
     stage.setAttribute("role", "alert");
     stage.textContent = `Chart could not be drawn: ${message}`;
     this.append(stage);
-    // Kept as the chart on screen, so the next chart replaces it.
-    this.#current = { ...mounted, surface: null, stage };
+    this.#current = { kind: "failed", stage };
     console.error("[elm-flint-chart]", error);
     this.#emit("flint-error", message);
   }
@@ -174,7 +184,7 @@ export class FlintChartElement extends HTMLElement {
       return;
     }
     if (
-      !mounted.surface ||
+      mounted.kind !== "drawn" ||
       Math.abs(width - mounted.width) < RESIZE_TOLERANCE_PX
     )
       return;
@@ -206,7 +216,7 @@ export class FlintChartElement extends HTMLElement {
 
   #discard(mounted) {
     if (!mounted) return;
-    mounted.surface?.destroy();
+    if (mounted.kind === "drawn") mounted.surface.destroy();
     mounted.stage.remove();
   }
 
@@ -232,7 +242,7 @@ function selectedRows(elements) {
 }
 
 /** Structural equality of JSON values. */
-export function deepEqual(a, b) {
+function deepEqual(a, b) {
   if (a === b) return true;
   if (
     typeof a !== "object" ||

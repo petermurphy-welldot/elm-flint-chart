@@ -12,7 +12,7 @@ module Flint.Interaction exposing
 {-| What a reader can do with a chart. Every chart already shows a mark's values
 in a tooltip; add to that only what the reader needs, usually one or two.
 
-Interactions run on the `VegaLite` backend. One that a chart can't honour, such as
+One that a chart can't honour, such as
 [`legendToggle`](#legendToggle) on a chart without a legend, is dropped and
 reported to `Flint.onWarnings`.
 
@@ -79,8 +79,7 @@ clickHighlight =
     preset "click-highlight"
 
 
-{-| Hover a mark to bring out everything in its group. The field has to be one the
-chart already draws.
+{-| Hover a mark to bring out everything in its group.
 
     Interaction.hoverGroup country
 
@@ -89,8 +88,8 @@ hoverGroup : Field kind row -> Interaction row
 hoverGroup field =
     Internal.Interaction
         { type_ = "hover-group-focus"
-        , options = [ ( "groupBy", Encode.string (Internal.columnName field) ) ]
-        , columns = []
+        , options = \toName -> [ ( "groupBy", Encode.string (toName (Internal.column field)) ) ]
+        , columns = [ Internal.column field ]
         }
 
 
@@ -150,7 +149,7 @@ filterControls : List (Field Category row) -> Interaction row
 filterControls fields =
     Internal.Interaction
         { type_ = "filter-controls"
-        , options = [ ( "fields", Encode.list (Internal.columnName >> Encode.string) fields ) ]
+        , options = \toName -> [ ( "fields", Encode.list (Internal.column >> toName >> Encode.string) fields ) ]
         , columns = List.map Internal.column fields
         }
 
@@ -171,4 +170,4 @@ accessibleNavigation =
 -}
 custom : String -> List ( String, Encode.Value ) -> Interaction row
 custom type_ options =
-    Internal.Interaction { type_ = type_, options = options, columns = [] }
+    Internal.Interaction { type_ = type_, options = \_ -> options, columns = [] }

@@ -37,6 +37,55 @@ viewSales sales =
   a compile error.
 - **Selections come back as your records**, not as JSON to decode.
 
+## This or elm-vegalite?
+
+[gicentre/elm-vegalite](https://package.elm-lang.org/packages/gicentre/elm-vegalite/latest/)
+also draws with Vega-Lite. There you describe the marks, scales and axes; here you say
+what your data means, and Flint decides those.
+
+Choose **elm-vegalite** if you want:
+
+- control over every part of a chart
+- layered charts, or several views composed into one
+- nearly all of Vega-Lite, from a mature package that doesn't depend on Flint
+
+Choose **this package** if you want:
+
+- good formats, scales and layout without tuning them
+- fields that are functions of your records, where elm-vegalite names them with strings
+- clicks that give you back your records, with the JavaScript already written
+- an AI agent to choose the chart, with its answer checked in Elm
+
+An app can use both.
+
+## Let an agent choose the chart
+
+Your app keeps the rows. An AI agent says which chart to draw and which field goes where,
+in Flint's own JSON format, and Elm checks its answer:
+
+```elm
+import Flint.Agent as Agent
+
+monthlySales : List Sale -> Agent.Table Sale
+monthlySales sales =
+    Agent.table
+        [ Agent.time (Field.yearMonth "Month" .month)
+        , Agent.category (Field.region "Region" .region)
+        , Agent.measure (Field.amount "Revenue" .revenue)
+        ]
+        sales
+```
+
+1. Send `Agent.schema (monthlySales sales)` to your backend, which gives it to the model
+   as the input schema of a tool. It describes the fields, but contains none of their
+   values.
+2. Give the model's answer to `Agent.decode (monthlySales sales)`.
+3. `Ok chart` is an ordinary chart, for `Flint.withTheme` and `Flint.view`. `Err problems`
+   says what is wrong in words the model can act on, so send them back for another try.
+
+An agent can't add rows up. If readers may ask for totals, make a second table of totals
+and offer it as a second tool.
+
 ## Setup
 
 The chart is drawn by a custom element, `<flint-chart>`, so you need the Elm package
@@ -63,8 +112,7 @@ Elm.Main.init({ node: document.getElementById("app") });
   Flint's other chart types work through `Flint.custom`, where names are strings and
   mistakes show up at runtime.
 - Flint draws your rows as they are. Filter and total them in Elm first.
-- Interactions and `onSelect` need the `VegaLite` backend, which is the default. Themes
-  need `VegaLite` or `Plotly`.
+- An agent can use the five typed charts, not `Flint.custom`.
 - `Flint.view` encodes the rows on every render. Wrap large charts in `Html.Lazy.lazy`.
 
 ## Working on this package
@@ -73,7 +121,15 @@ Elm.Main.init({ node: document.getElementById("app") });
 npm install
 npm start      # the example page, on http://localhost:5173
 npm test       # Elm tests, then Flint's own validator on specs made in Elm
+
+npx playwright install chromium
+npm run test:browser
+
+npm run try-agent   # asks a real model for ten charts; paid, needs ANTHROPIC_API_KEY
 ```
+
+[docs/spec.md](https://github.com/petermurphy-welldot/elm-flint-chart/blob/main/docs/spec.md)
+says what the package has to do, and what it leaves out on purpose.
 
 Flint ignores some names it doesn't know, so when you add one, use it in
 `contract/src/Specs.elm`. The contract test then checks that Flint accepts it and that

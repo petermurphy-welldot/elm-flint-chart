@@ -32,7 +32,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.elm
-          key: elm-${{ hashFiles('elm.json', 'review/elm.json', 'contract/elm.json', 'examples/elm.json') }}
+          key: elm-${{ hashFiles('elm.json', 'review/elm.json', 'contract/elm.json', 'examples/elm.json', 'browser/elm.json') }}
 
       # Install npm packages, unless we restored them from cache.
       # Since `npm ci` removes the node_modules folder before running it's
@@ -42,6 +42,10 @@ jobs:
         run: npm ci
       - name: Tests
         run: npm test
+      - name: Browser tests
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          npm run test:browser
       - name: Examples compile
         run: npx --no-install elm make src/Main.elm --output=/dev/null
         working-directory: examples
@@ -51,7 +55,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: elm-format
-        run: npx --no-install elm-format --validate src/ tests/ contract/src/ examples/src/
+        run: npx --no-install elm-format --validate src/ tests/ contract/src/ examples/src/ browser/src/
       # - name: prettier
       #   run: npx --no-install prettier --check .
       - name: Build elm docs

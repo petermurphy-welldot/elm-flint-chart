@@ -6,6 +6,7 @@
     "version": "1.0.0",
     "exposed-modules": [
         "Flint",
+        "Flint.Agent",
         "Flint.Field",
         "Flint.Interaction",
         "Flint.Theme"

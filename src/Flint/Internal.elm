@@ -8,7 +8,7 @@ module Flint.Internal exposing
     , Theme(..)
     , annotate
     , column
-    , columnName
+    , freeName
     )
 
 {-| Types shared by the exposed modules, whose constructors users don't see.
@@ -45,10 +45,12 @@ type alias Column row =
     }
 
 
+{-| `options` is given the name each column is sent under.
+-}
 type Interaction row
     = Interaction
         { type_ : String
-        , options : List ( String, Encode.Value )
+        , options : (Column row -> String) -> List ( String, Encode.Value )
         , columns : List (Column row)
         }
 
@@ -62,9 +64,25 @@ column (Field column_) =
     column_
 
 
-columnName : Field kind row -> String
-columnName (Field { name }) =
-    name
+{-| The first of "Name (2)", "Name (3)" and so on that isn't taken.
+-}
+freeName : List String -> String -> String
+freeName taken name =
+    let
+        try : Int -> String
+        try number =
+            let
+                candidate : String
+                candidate =
+                    name ++ " (" ++ String.fromInt number ++ ")"
+            in
+            if List.member candidate taken then
+                try (number + 1)
+
+            else
+                candidate
+    in
+    try 2
 
 
 annotate : String -> Encode.Value -> Field kind row -> Field kind row
