@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>elm-flint-chart</title>
+    <style>
+      body {
+        max-width: 72rem;
+        margin: 2rem auto;
+        padding-inline: 1rem;
+        font-family: system-ui, sans-serif;
+      }
+      .charts {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+        gap: 3rem 2rem;
+      }
+      figure {
+        margin: 0;
+        min-width: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
