@@ -11,17 +11,22 @@ on:
 jobs:
   main:
     runs-on: ubuntu-latest
+    permissions:
+      # elm-review reports what it finds as a check.
+      checks: write
+      # Publishing pushes a tag, and docs.json is committed back.
+      contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Use Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
       # Re-use node_modules between runs until package-lock.json changes.
       - name: Cache node_modules
         id: cache-node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: node_modules
           key: node_modules-${{ hashFiles('package-lock.json') }}
@@ -29,7 +34,7 @@ jobs:
       # Re-use ~/.elm between runs until elm.json or review/elm.json changes.
       # The Elm compiler saves downloaded Elm packages to ~/.elm.
       - name: Cache ~/.elm
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.elm
           key: elm-${{ hashFiles('elm.json', 'review/elm.json', 'contract/elm.json', 'examples/elm.json', 'browser/elm.json') }}
@@ -72,7 +77,7 @@ jobs:
       #   with:
       #     token: ${{ secrets.NPM_TOKEN }}
       - name: Generate elm-doc-preview
-        uses: EndBug/add-and-commit@v9
+        uses: EndBug/add-and-commit@v11
         with:
           add: "docs.json"
           author_name: GitHub Actions
